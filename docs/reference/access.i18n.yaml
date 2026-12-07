@@ -1,0 +1,32 @@
+# Bilingual-pair consistency record for access.md.
+# Keyed by heading POSITION (1-based ordinals), because a translated
+# heading does not share a slug. The trailing comment names the English
+# section, for a reader. Re-record with:
+#   python3 scripts/verify-pairing.py --write
+/1:  # Admission to an instance
+  en: 1238fb433ba7336d
+  zh: 14b0c652303e9ed3
+/2/2:  # Admission to an instance › Scope
+  en: e7e9ab543fa3d697
+  zh: a5c204628444f2c8
+/3/3:  # Admission to an instance › Locality comes from the peer address
+  en: be5e28bfa159b7dc
+  zh: 66c9d95c126d12fa
+/4/4:  # Admission to an instance › The account is a record, not a session
+  en: c901777655062618
+  zh: 29cae6bce593253e
+/5/5:  # Admission to an instance › Admission is a decision with three outcomes
+  en: 214c3137a5e5d041
+  zh: f39c61c728ba9f61
+/6/6:  # Admission to an instance › The rule is a value of config
+  en: 67c06241680add76
+  zh: a642c174120e146b
+/7/7:  # Admission to an instance › What `access` does not do
+  en: b4081d0b43ed58e8
+  zh: 3f04d0c0cd702738
+/8/8:  # Admission to an instance › Composition
+  en: dc128c10481fb740
+  zh: 18d15aa1dbb6f648
+/9/9:  # Admission to an instance › The obligation it carries
+  en: 5873dde034b0cd3f
+  zh: 31d66949dff3e07a

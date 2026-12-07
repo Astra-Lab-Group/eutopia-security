@@ -1,0 +1,11 @@
+# Bilingual-pair consistency record for index.md.
+# Keyed by heading POSITION (1-based ordinals), because a translated
+# heading does not share a slug. The trailing comment names the English
+# section, for a reader. Re-record with:
+#   python3 scripts/verify-pairing.py --write
+/1:  # Eutopia security
+  en: c408b4441d94ea47
+  zh: 7c6c5b195d524fc7
+/2/2:  # Eutopia security › Credentials have three domains
+  en: 847d7b36e244ba05
+  zh: 576614bbb1814940

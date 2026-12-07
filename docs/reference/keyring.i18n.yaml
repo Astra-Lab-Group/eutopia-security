@@ -1,0 +1,32 @@
+# Bilingual-pair consistency record for keyring.md.
+# Keyed by heading POSITION (1-based ordinals), because a translated
+# heading does not share a slug. The trailing comment names the English
+# section, for a reader. Re-record with:
+#   python3 scripts/verify-pairing.py --write
+/1:  # The harness's own credentials
+  en: aa38ca7da0dee91d
+  zh: f87569d49662b762
+/2/2:  # The harness's own credentials › Scope
+  en: 2736565bb4c4b4d2
+  zh: 6692e80f3d154dc7
+/3/3:  # The harness's own credentials › Three domains, and which one this is
+  en: 1af00c64ec5d46ac
+  zh: 1223cc291ba07868
+/4/4:  # The harness's own credentials › A store declares what it can do, and this component declares what it needs
+  en: 4832d5fc38ca0061
+  zh: cecddb3ecf15e929
+/5/5:  # The harness's own credentials › A reference resolves once per operation
+  en: 16b6d205a07bdb5b
+  zh: 901a24864bf8d1db
+/6/6:  # The harness's own credentials › Describing a reference never exposes it
+  en: a47829a9dacdab95
+  zh: eb56f4bb8877b105
+/7/7:  # The harness's own credentials › What the keyring does not do
+  en: fdff726ab1f5e0e6
+  zh: 713d9c6a9ac736a5
+/8/8:  # The harness's own credentials › Composition
+  en: 7cb2175471193fcf
+  zh: 793d9ff1a8eeaa38
+/9/9:  # The harness's own credentials › The obligation it carries
+  en: dc014d49c44afbe2
+  zh: a94d29e39bd0f269

@@ -1,0 +1,33 @@
+site_name: eutopia-security
+site_description: Admission to an instance, and the harness's own credentials.
+repo_url: https://github.com/Astra-Lab-Group/eutopia-security
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: {icon: material/brightness-7, name: Switch to dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: {icon: material/brightness-4, name: Switch to light mode}
+  features: [navigation.sections, navigation.top, content.code.copy]
+
+nav:
+  - Home:
+      - English: index.md
+      - 中文: index.zh.md
+  - Reference:
+      - Admission to an instance: reference/access.md
+      - 对实例的准入 (中文): reference/access.zh.md
+      - The harness's own credentials: reference/keyring.md
+      - harness 自己的凭据 (中文): reference/keyring.zh.md
+
+markdown_extensions:
+  - admonition
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true

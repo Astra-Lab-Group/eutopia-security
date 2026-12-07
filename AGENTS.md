@@ -5,29 +5,32 @@ do a task.
 
 ## What this repository is
 
-The capability layer of Eutopia: the seven components a complete agent has. This layer is
-necessary rather than optional — what is genuinely optional is supplied by the ecosystem as a
-plugin, published by whoever wrote it and installed by whoever wants it, and never shipped
-with the harness.
+Two components, two directions: who reaches an instance, and what the harness carries out
+with. Neither is a policy about what an agent may do — that is permission and approval, in
+the execution layer.
 
 The design this implements is [Eutopia's architecture](https://github.com/Astra-Lab-Group/eutopia).
 
 ## Hard rules
 
-1. **This layer has no disabled configuration.** A deployment that does not want a component
-   names none of it — it does not switch the component off. A flag that turns a component off
-   makes the layer optional, which it is not.
-2. **A component's configuration is a value of the composition, not a file the harness reads.**
-   There is no startup configuration file and no directory the harness watches.
-3. **A component cannot grant what the composition or the session did not.** A workflow cannot
-   give a step a capability the composition withheld; a command cannot give itself authority
-   the session lacks.
-4. **Each component names what it is not.** A workflow is not a schedule, a command is not a
-   workflow, a language server does not edit. Neighbouring components are not interchangeable.
-5. **Telemetry observes and does not decide.** It records what happened, not what was planned,
-   and it is a separate record from the session — neither derives from the other.
-6. **`master` receives nothing but merges.** Work on `feature/<topic>`, merge into `development`,
-   reach `master` through a pull request.
+1. **`access` owns the whole admission decision.** The account store, the login page, the
+   rate limiter and the locality rule are one component because they answer one question.
+   A rule patched in front of another component's gate makes that gate's own rule
+   unreachable from outside it — which is how a caller-supplied `Host` header came to be
+   trusted.
+2. **Locality comes from the peer address, never from a header.** A caller writes its own
+   headers; it does not write the address it connected from.
+3. **The harness domain is read by the harness alone.** No component that runs on behalf of
+   a model reads `keyring`. An agent that needs a credential asks `tool-credential`.
+4. **Credentials have three domains, and they are paths rather than databases.** A
+   deployment may keep them in one store or in three; a store that does so is warned at
+   load rather than refused, because the choice is the deployment's. What is recommended is
+   separation.
+5. **A store declares what it can do per domain; a component declares what it needs.** The
+   two are checked when the composition loads, so an incapable store fails with both named
+   rather than with an empty value at the moment of the write.
+6. **`master` receives nothing but merges.** Work on `feature/<topic>`, merge into
+   `development`, reach `master` through a pull request.
 7. **No private topology in committed content.**
 
 ## Document rules

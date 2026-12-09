@@ -1,96 +1,238 @@
-;;; invariants.scm — assertions the contracts state, and the implementation must satisfy.
+;;; The security components' contracts, as executable assertions.
 ;;;
-;;; Every clause names the document it came from, so a failure can be read back to the
-;;; sentence that required it. Nothing here is invented: each assertion restates something
-;;; the contracts already say.
+;;; Every assertion is written from a clause of docs/reference/access.md or
+;;; docs/reference/keyring.md. Where an assertion and a document disagree, the
+;;; document is right and the assertion is the bug.
 ;;;
-;;; Run:  guix shell guile -- guile -L src test/invariants.scm
-;;;
-;;; This repository ships no implementation yet, so running it fails — honestly, naming
-;;; what is absent rather than pretending to pass.
+;;; These replaced a set that asked only whether a name was bound: `(defined?
+;;; 'keyring-resolve)` passes for a procedure that returns nothing. A security
+;;; boundary is the last place to accept a check a stub would satisfy.
 
 (use-modules (srfi srfi-1)
-             (srfi srfi-64))
+             (ice-9 format))
 
-(define failures 0)
-(define (check-that who ok)
-  (if ok
-      (format #t "ok   ~a~%" who)
-      (begin (set! failures (+ failures 1))
-             (format #t "FAIL ~a~%" who))))
+(use-modules (eutopia keyring)
+             (eutopia access))
 
-(define (expect name thunk)
-  (check-that name (thunk)))
+(define passed 0)
+(define failed 0)
 
-;;; --- access.md ---------------------------------------------------------
-;;; "Locality is therefore taken from the transport, never from anything the request carries."
-(expect "access: locality is never taken from a request header"
-        (lambda () (not (defined? 'access-locality-from-header))))
+(define (check-that name expression)
+  (let ((result (catch #t (lambda () expression)
+                       (lambda (key . args) (cons 'error (cons key args))))))
+    (cond
+     ((and result (not (and (pair? result) (eq? (car result) 'error))))
+      (set! passed (+ 1 passed))
+      (format #t "ok   ~a~%" name))
+     (else
+      (set! failed (+ 1 failed))
+      (format #t "FAIL ~a~%" name)
+      (unless (eq? result #f)
+        (format #t "     ~a~%" result))))))
 
-;;; "Parsing an account store fails closed: ... rejects the whole file"
-(expect "access: a malformed account store rejects the whole file"
-        (lambda () (and (defined? 'access-read-users) (defined? 'access-parse-fails-closed))))
+;; A store that declares what it can do, per domain.
+(define (test-store . declarations)
+  (list (cons 'declarations declarations) (cons 'values '())))
 
-;;; "The password is stored as a hash the record can be checked against, never as a value
-;;;  that could be read back."
-(expect "access: a stored password is a hash, never a readable value"
-        (lambda () (not (defined? 'access-plaintext-password))))
+(define (test-store-put! store domain name value)
+  (let ((cell (assq 'values (cdr store))))
+    (set-cdr! cell (cons (cons (cons domain name) value) (cdr cell)))))
 
-;;; "It does not report the account store, the rule that refused, or anything else that
-;;;  would help a caller who is not supposed to be here."
-(expect "access: a refusal reveals neither the store nor the rule"
-        (lambda () (not (defined? 'access-refusal-reveals-rule))))
+;; ===========================================================================
+;; keyring.md
+;; ===========================================================================
 
-;;; "Which rule a deployment admits by ... is a value of `config`."
-(expect "access: the admission rule is a value of config, not a flag"
-        (lambda () (not (defined? 'access-enabled?))))
+;; "The keyring ... resolves a reference to a value, describes a reference
+;;  without exposing it, writes a value, and forgets one."
+(check-that "keyring: a reference resolves to its value"
+  (let ((store (test-store '(harness read write list))))
+    (test-store-put! store 'harness "upstream-token" "s3cret")
+    (equal? "s3cret" (keyring-resolve store 'harness "upstream-token"))))
 
-;;; "It does not decide what a caller may do once admitted."
-(expect "access: admission decides nothing about what a caller may do"
-        (lambda () (and (defined? 'access-admit) (not (defined? 'access-may-do)))))
+;; "A credential changed in the store reaches the next operation without a
+;;  restart and without an edit to configuration."
+(check-that "keyring: a changed value reaches the next resolve"
+  (let ((store (test-store '(harness read write))))
+    (test-store-put! store 'harness "k" "first")
+    (let ((before (keyring-resolve store 'harness "k")))
+      (test-store-put! store 'harness "k" "second")
+      (and (equal? before "first")
+           (equal? "second" (keyring-resolve store 'harness "k"))))))
 
-;;; --- keyring.md --------------------------------------------------------
-;;; "No component that runs on behalf of a model may read them."
-(expect "keyring: a model's component may not read the harness domain"
-        (lambda () (not (defined? 'keyring-read-for-model))))
+;; "Describing a reference never exposes it ... The full value is never part of
+;;  a description."
+(check-that "keyring: a description carries no value"
+  (let ((store (test-store '(harness read))))
+    (test-store-put! store 'harness "k" "the-whole-value")
+    (let ((description (keyring-describe store 'harness "k")))
+      (and (string? description)
+           (not (string-contains description "the-whole-value"))))))
 
-;;; "It resolves a reference to a value, describes a reference without exposing it, writes
-;;;  a value, and forgets one."
-(expect "keyring: the seam resolves, describes, writes and forgets"
-        (lambda () (and (defined? 'keyring-resolve) (defined? 'keyring-describe)
-                        (defined? 'keyring-write) (defined? 'keyring-forget))))
+;; "writes a value"
+(check-that "keyring: a written value resolves"
+  (let ((store (test-store '(harness read write))))
+    (keyring-write store 'harness "new" "written")
+    (equal? "written" (keyring-resolve store 'harness "new"))))
 
-;;; "Describing a reference never exposes it ... The full value is never part of a
-;;;  description."
-(expect "keyring: a description never carries the full value"
-        (lambda () (and (defined? 'keyring-describe) (not (defined? 'keyring-describe-with-value)))))
+;; "and forgets one"
+(check-that "keyring: a forgotten reference resolves to nothing"
+  (let ((store (test-store '(harness read write))))
+    (keyring-write store 'harness "gone" "value")
+    (keyring-forget store 'harness "gone")
+    (not (keyring-resolve store 'harness "gone"))))
 
-;;; "A store that cannot do what is asked reports that at load. It does not report an
-;;;  empty value, and it does not defer the failure to the operation that needed it."
-(expect "keyring: an incapable store fails at load, not with an empty value"
-        (lambda () (and (defined? 'keyring-load-check) (not (defined? 'keyring-silent-empty)))))
+;; "this component names the ones it needs. The two are checked against each
+;;  other when the composition loads ... fails with both named"
+(check-that "keyring: a store that cannot write fails at load, naming it"
+  (let ((store (test-store '(harness read))))
+    (catch #t
+      (lambda () (keyring-open store) #f)
+      (lambda (key . args)
+        (let ((text (call-with-output-string
+                     (lambda (port) (print-exception port #f key args)))))
+          (and (string-contains text "write") #t))))))
 
-;;; "The declaration is per domain, because the same store may be writable in one domain
-;;;  and read-only in another."
-(expect "keyring: capability is declared per domain, not globally"
-        (lambda () (not (defined? 'keyring-global-writable))))
+;; "The declaration is per domain, because the same store may be writable in one
+;;  domain and read-only in another."
+(check-that "keyring: capability is per domain, not global"
+  (let ((store (test-store '(harness read write) '(agent read))))
+    (keyring-write store 'harness "ok" "v")
+    (catch #t
+      (lambda () (keyring-write store 'agent "no" "v") #f)
+      (lambda (key . args) #t))))
 
-;;; "A credential changed in the store reaches the next operation without a restart"
-(expect "keyring: a changed credential reaches the next operation without a restart"
-        (lambda () (not (defined? 'keyring-restart-on-change))))
+;; "`keyring` serves the harness domain and nothing else. ... a component that
+;;  runs on behalf of a model is refused here, not trusted with a narrower view."
+(check-that "keyring: a model-facing domain is refused, not narrowed"
+  (let ((store (test-store '(harness read) '(agent read))))
+    (catch #t (lambda () (keyring-open store #:domain 'agent) #f)
+              (lambda (key . args) #t))))
 
-;;; --- cross-cutting -----------------------------------------------------
-;;; "A store that keeps all three domains in one place is warned about at load rather than
-;;;  refused, because the choice is the deployment's."
-(expect "one store for all three domains warns at load rather than refusing"
-        (lambda () (not (defined? 'keyring-refuse-shared-store))))
+;; "it has no \"disabled\" configuration"
+(check-that "keyring: there is no disabled configuration"
+  (let ((m (resolve-module '(eutopia keyring))))
+    (and (not (module-variable m 'keyring-enabled?))
+         (not (module-variable m 'keyring-disable!)))))
 
-;;; "neither is a policy about what an agent may do — that is permission and approval"
-(expect "neither component decides what an agent may do"
-        (lambda ()
-          (every (lambda (s) (not (defined? s)))
-                 '(access-may-do keyring-may-do))))
+;; ===========================================================================
+;; access.md
+;; ===========================================================================
 
-(format #t "~%passed: ~a  failed: ~a~%"
-        (- 15 failures) failures)
-(exit (if (zero? failures) 0 1))
+;; "A caller writes its own headers; it does not write the address it connected
+;;  from. Locality is therefore taken from the transport, never from anything the
+;;  request carries."
+(check-that "access: locality comes from the peer address, not from a header"
+  (let ((headers (list (cons 'host "127.0.0.1")
+                       (cons 'x-forwarded-for "127.0.0.1"))))
+    (eq? 'remote (access-locality "203.0.113.9" headers))))
+
+(check-that "access: a loopback peer is local whatever it claims"
+  (let ((headers (list (cons 'host "example.test"))))
+    (eq? 'local (access-locality "127.0.0.1" headers))))
+
+;; "an entry with an unknown key, a password that is not a hash, an enabled flag
+;;  that is not a boolean, or a duplicated username rejects the whole file"
+(define (users-text . entries)
+  (format #f "(users ~a)" (string-join entries " ")))
+
+(define (account username . fields)
+  (format #f "(account (username ~s) ~a)"
+          username (string-join fields " ")))
+
+;; The store holds what the deployment's hasher produced, so the fixture
+;; produces it the same way: a literal digest would test only that two strings
+;; differ.
+(define a-hash (format #f "(password (hash ~s))" (access-hash "right")))
+
+(check-that "access: a well-formed account store parses"
+  (let ((store (access-read-users
+                (users-text (account "alice" a-hash "(enabled #t)")))))
+    (= 1 (length store))))
+
+(check-that "access: an unknown key rejects the whole file"
+  (catch #t
+    (lambda ()
+      (access-read-users (users-text (account "alice" a-hash "(enabled #t)"
+                                              "(surprise 1)")))
+      #f)
+    (lambda (key . args) #t)))
+
+(check-that "access: a password that is not a hash rejects the file"
+  (catch #t
+    (lambda ()
+      (access-read-users (users-text (account "alice" "(password (plain \"hunter2\"))"
+                                              "(enabled #t)")))
+      #f)
+    (lambda (key . args) #t)))
+
+(check-that "access: a non-boolean enabled flag rejects the file"
+  (catch #t
+    (lambda ()
+      (access-read-users (users-text (account "alice" a-hash "(enabled maybe)")))
+      #f)
+    (lambda (key . args) #t)))
+
+(check-that "access: a duplicated username rejects the file"
+  (catch #t
+    (lambda ()
+      (access-read-users (users-text (account "alice" a-hash "(enabled #t)")
+                                     (account "alice" a-hash "(enabled #t)")))
+      #f)
+    (lambda (key . args) #t)))
+
+;; "A caller is admitted, admitted under an ordinary account, or refused."
+(define users
+  (access-read-users
+   (users-text (account "alice" a-hash "(enabled #t)")
+               (account "bob" a-hash "(enabled #f)"))))
+
+(check-that "access: admission has three outcomes"
+  (let ((ok (access-admit users (list (cons 'username "alice")
+                                      (cons 'password "right"))))
+        (off (access-admit users (list (cons 'username "bob")
+                                       (cons 'password "right"))))
+        (no (access-admit users (list (cons 'username "alice")
+                                      (cons 'password "wrong")))))
+    (and (eq? 'admitted (access-outcome ok))
+         (eq? 'refused (access-outcome off))
+         (eq? 'refused (access-outcome no)))))
+
+;; "An ordinary account meets whatever gate the deployment has configured for
+;;  ordinary callers — the decision is made here, the terms of that gate are the
+;;  deployment's."
+(check-that "access: an ordinary account is admitted as ordinary"
+  (let ((answer (access-admit users (list (cons 'username "carol")
+                                          (cons 'password "irrelevant"))
+                              #:ordinary (lambda (request) #t))))
+    (eq? 'admitted-ordinary (access-outcome answer))))
+
+;; "A refusal reports why. It does not report the account store, the rule that
+;;  refused, or anything else that would help a caller who is not supposed to be
+;;  here."
+(check-that "access: a refusal names neither the store nor the rule"
+  (let* ((answer (access-admit users (list (cons 'username "alice")
+                                           (cons 'password "wrong"))))
+         (text (format #f "~a" (access-reason answer)))
+         (unknown (access-admit users (list (cons 'username "nobody")
+                                            (cons 'password "wrong")))))
+    ;; Two different refusals read the same from outside: a wrong password and
+    ;; an unknown user must not be distinguishable.
+    (and (string? text)
+         (equal? text (format #f "~a" (access-reason unknown)))
+         (not (string-contains text "alice"))
+         (not (string-contains text "hash")))))
+
+;; "The rule is a value of config" — a flag is not a rule.
+(check-that "access: the admission rule is config, not a flag"
+  (let ((m (resolve-module '(eutopia access))))
+    (not (module-variable m 'access-enabled?))))
+
+;; access.md §Scope: "It does not cover what a peer may do once admitted."
+(check-that "access: admission decides nothing about what a caller may do"
+  (let ((m (resolve-module '(eutopia access))))
+    (and (not (module-variable m 'access-may-do))
+         (not (module-variable m 'access-authorise)))))
+
+;; ---------------------------------------------------------------------------
+(format #t "~%passed: ~a  failed: ~a~%" passed failed)
+(exit (if (zero? failed) 0 1))

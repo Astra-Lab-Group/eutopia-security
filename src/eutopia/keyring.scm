@@ -8,9 +8,14 @@
 ;;; of a model is refused here, not trusted with a narrower view.
 
 (define-module (eutopia keyring)
+  #:use-module (eutopia service)
+  #:use-module (eutopia cordis)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
-  #:export (keyring-open keyring-resolve keyring-describe
+  #:export (
+            component-provides component-version
+            keyring-effect-body keyring-service
+            keyring-open keyring-resolve keyring-describe
             keyring-write keyring-forget
             keyring-capabilities))
 
@@ -101,3 +106,25 @@
     (set-cdr! cell (remove (lambda (pair) (equal? (car pair) (cons domain* name)))
                            (cdr cell))))
   #t)
+
+;; ---------------------------------------------------------------------------
+;; The component
+;; ---------------------------------------------------------------------------
+
+(define (component-provides) '(eutopia-keyring))
+(define (component-version) "0.1.0")
+
+(define (keyring-service)
+  "What a consumer of this component may call."
+  (list 'service
+        (cons 'open keyring-open)
+        (cons 'resolve keyring-resolve)
+        (cons 'describe keyring-describe)
+        (cons 'write keyring-write)
+        (cons 'forget keyring-forget)
+        (cons 'capabilities keyring-capabilities)))
+
+(define (keyring-effect-body ctx config)
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
+  (ctx-provide ctx 'eutopia-keyring (keyring-service)))
+

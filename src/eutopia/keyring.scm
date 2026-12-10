@@ -8,12 +8,13 @@
 ;;; of a model is refused here, not trusted with a narrower view.
 
 (define-module (eutopia keyring)
+  #:use-module (eutopia service)
   #:use-module (eutopia cordis)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:export (
             component-provides component-version
-            keyring-effect-body keyring-service service-ref
+            keyring-effect-body keyring-service
             keyring-open keyring-resolve keyring-describe
             keyring-write keyring-forget
             keyring-capabilities))
@@ -112,11 +113,6 @@
 
 (define (component-provides) '(eutopia-keyring))
 (define (component-version) "0.1.0")
-
-(define (service-ref service key)
-  "The operation KEY of SERVICE; one it does not carry is an error at the call site."
-  (let ((p (assq key (cdr service))))
-    (if p (cdr p) (error "eutopia-keyring: the service has no" key))))
 
 (define (keyring-service)
   "What a consumer of this component may call."

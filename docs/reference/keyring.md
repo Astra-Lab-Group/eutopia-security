@@ -76,6 +76,29 @@ is a value this component stores.
 It does not admit anyone. Reaching in and going out are two directions, and the first is
 `access`.
 
+## The store this ships with
+
+**A file is the built-in store.** The component's config names it with `(path "…")`; an entry that
+names none uses `$XDG_DATA_HOME/eutopia/keyring.scm`, or `~/.local/share/eutopia/keyring.scm` when
+that variable is unset. The file is S-expression, because every other artefact in this project is,
+and it carries the two fields this component reads:
+
+```scheme
+((declarations (harness read write))
+ (values (((harness . "deepseek/api-key") . "sk-…"))))
+```
+
+**A file that does not exist is an empty store, not an error.** The first write creates it, mode
+`0600`, and the directory it lives in, mode `0700`. A store another account can read is not a
+store.
+
+**Every write reaches the file before it returns.** A value that lives only in memory is a value
+that disappears with the process, and a credential the harness cannot find after a restart is
+worse than one it never had.
+
+**A store that cannot be read or written is reported when it is opened**, naming the path, rather
+than at the first operation that needed it.
+
 ## Composition
 
 `keyring` is named in the composition alongside the credentials it holds, so a deployment

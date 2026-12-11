@@ -11,7 +11,9 @@
   #:use-module (eutopia service)
   #:use-module (eutopia cordis)
   #:use-module (srfi srfi-1)
+  #:use-module (srfi srfi-13)
   #:use-module (ice-9 format)
+  #:use-module (eutopia keyring-file)
   #:export (
             component-provides component-version
             keyring-effect-body keyring-service
@@ -124,7 +126,63 @@
         (cons 'forget keyring-forget)
         (cons 'capabilities keyring-capabilities)))
 
+;; ---------------------------------------------------------------------------
+;; The built-in store, bound to the component
+;; ---------------------------------------------------------------------------
+
+;; keyring.md §The store this ships with: the config names the file, a missing file is an empty
+;; store, and every write reaches it before returning. The service this component publishes is
+;; bound to that store, so a caller names a reference and never a store.
+
+(define (split-reference reference)
+  "REFERENCE as `(domain . name)`. The form is the contract's: `deepseek/api-key`."
+  (let ((slash (string-index reference #\/)))
+    (unless slash
+      (throw 'keyring-bad-reference reference))
+    (cons (string->symbol (substring reference 0 slash))
+          (substring reference (1+ slash)))))
+
+(define (store-revision path)
+  "What the store's revision is: the file's modification time. A store that has never been
+   written has none, and reports zero."
+  (catch #t
+    (lambda () (stat:mtime (stat path)))
+    (lambda (key . args) 0)))
+
+(define (bound-service path store)
+  (list 'service
+        (cons 'resolve
+              (lambda (reference)
+                (let* ((p (split-reference reference))
+                       (value (keyring-resolve store (car p) (cdr p))))
+                  (and value (cons value (store-revision path))))))
+        (cons 'describe
+              (lambda (reference)
+                (let* ((p (split-reference reference))
+                       (value (keyring-resolve store (car p) (cdr p))))
+                  (list (cons 'present (if value #t #f))
+                        (cons 'revision (store-revision path))))))
+        (cons 'write
+              (lambda (reference value)
+                (let ((p (split-reference reference)))
+                  (keyring-write store (car p) (cdr p) value)
+                  (keyring-file-save! path store)
+                  value)))
+        (cons 'forget
+              (lambda (reference)
+                (let ((p (split-reference reference)))
+                  (keyring-forget store (car p) (cdr p))
+                  (keyring-file-save! path store)
+                  #t)))
+        (cons 'capabilities
+              (lambda () (keyring-capabilities store 'harness)))))
+
 (define (keyring-effect-body ctx config)
-  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
-  (ctx-provide ctx 'eutopia-keyring (keyring-service)))
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`.
+
+   The store is opened here and the service is bound to it: a caller names a reference, never a
+   store, and a write reaches the file before the call returns."
+  (let* ((path (keyring-file-path config))
+         (store (keyring-file-open path)))
+    (ctx-provide ctx 'eutopia-keyring (bound-service path store))))
 

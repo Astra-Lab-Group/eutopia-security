@@ -16,9 +16,11 @@
 
 (define (keyring-file-path config)
   "The store's path: the entry's, or the one the XDG layout implies."
-  (let ((named (and (list? config) (assq 'path config))))
-    (if (and named (cdr named))
-        (cdr named)
+  ;; A field is a two-element list `(key value)`, so the value is `cadr`; `cdr` would hand back
+  ;; a list holding the path, which is not a path.
+  (let ((named (and (list? config) (assq 'path (filter pair? config)))))
+    (if (and named (pair? (cdr named)))
+        (cadr named)
         (string-append (or (getenv "XDG_DATA_HOME")
                            (string-append (or (getenv "HOME") ".") "/.local/share"))
                        "/eutopia/keyring.scm"))))

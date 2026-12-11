@@ -302,5 +302,18 @@
     (not (string-contains (format #f "~s" (keyring-describe store 'harness "api-key"))
                           "sk-secret"))))
 
+;; keyring.md §A file is the built-in store: "The component's config names it with `(path "…")`".
+;; A field is a two-element list, so the value is `cadr`; `cdr` hands back a list holding the
+;; path, and a store opened at a list is a store that is not where the deployment said it was.
+(check-that "the config's path is the path, not a list holding it"
+  (equal? (keyring-file-path '((path "/tmp/eutopia-keyring-test.scm")))
+          "/tmp/eutopia-keyring-test.scm"))
+
+(check-that "a config with no path falls back to the XDG location"
+  (let ((path (keyring-file-path '())))
+    (and (string? path)
+         (string-contains path "eutopia/keyring.scm")
+         #t)))
+
 (format #t "~%passed: ~a  failed: ~a~%" passed failed)
 (exit (if (zero? failed) 0 1))

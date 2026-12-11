@@ -63,6 +63,25 @@ keyring 刻意地窄。它把一个引用解析成值、在不暴露值的前提
 
 它不放行任何人。进来和出去是两个方向，第一个是 `access` 的。
 
+## 它自带的后端
+
+**内置的 store 是一个文件。** 组件的配置用 `(path "…")` 命名它；不命名时使用
+`$XDG_DATA_HOME/eutopia/keyring.scm`，该变量未设置时用 `~/.local/share/eutopia/keyring.scm`。
+文件是 S-expression，因为这个项目里的其他产物都是，而它带着本组件读取的两个字段：
+
+```scheme
+((declarations (harness read write))
+ (values (((harness . "deepseek/api-key") . "sk-…"))))
+```
+
+**不存在的文件是一个空 store，不是错误。** 第一次写入时创建它，权限 `0600`，并创建它所在的
+目录，权限 `0700`。别的账户能读的 store，不算 store。
+
+**每一次写入在返回之前就落到文件。** 只活在内存里的值会随进程消失，而 harness 重启后找不到的
+凭据，比从未拥有过更糟。
+
+**读不了或写不了的 store 在打开时就被报告**，并指出路径，而不是等到第一次需要它的操作。
+
 ## 组合
 
 `keyring` 与它持有的凭据一起列在组合里，

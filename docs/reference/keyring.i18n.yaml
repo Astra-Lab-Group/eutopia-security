@@ -24,9 +24,12 @@
 /7/7:  # The harness's own credentials › What the keyring does not do
   en: fdff726ab1f5e0e6
   zh: 713d9c6a9ac736a5
-/8/8:  # The harness's own credentials › Composition
+/8/8:  # The harness's own credentials › The store this ships with
+  en: 0600307343aaf7aa
+  zh: 6403abf7a2ad168a
+/9/9:  # The harness's own credentials › Composition
   en: 7cb2175471193fcf
   zh: 793d9ff1a8eeaa38
-/9/9:  # The harness's own credentials › The obligation it carries
+/10/10:  # The harness's own credentials › The obligation it carries
   en: dc014d49c44afbe2
   zh: a94d29e39bd0f269

@@ -9,9 +9,11 @@
 ;;; boundary is the last place to accept a check a stub would satisfy.
 
 (use-modules (srfi srfi-1)
+             (srfi srfi-13)
              (ice-9 format))
 
 (use-modules (eutopia keyring)
+             (eutopia keyring-file)
              (eutopia access))
 
 (define passed 0)
@@ -256,6 +258,49 @@
 
 (check-that "eutopia-keyring exports the component contract"
   (component-contract-holds? '(eutopia keyring)))
+
+;; keyring.md §The store this ships with: "A file that does not exist is an empty store, not an
+;; error." The first write creates it, and the mode is part of the contract.
+;; Each assertion gets its own file: a store that is written by one test must not be the store
+;; another one opens, and a leftover directory is not something to delete on the way in.
+(define *store-counter* 0)
+
+(define (fresh-store-path)
+  (set! *store-counter* (+ 1 *store-counter*))
+  (string-append (or (getenv "TMPDIR") "/tmp")
+                 "/eutopia-keyring-test-" (number->string (getpid))
+                 "-" (number->string *store-counter*)
+                 "/keyring.scm"))
+
+(check-that "a store file that does not exist opens as an empty store"
+  (let* ((path (fresh-store-path))
+         (store (keyring-file-open path)))
+    (and (not (file-exists? path))
+         (pair? (assq 'values store))
+         (pair? (assq 'declarations store)))))
+
+(check-that "a written value reaches the file, and a second open reads it back"
+  (let* ((path (fresh-store-path))
+         (store (keyring-file-open path)))
+    (keyring-write store 'harness "api-key" "sk-test")
+    (keyring-file-save! path store)
+    (equal? (keyring-resolve (keyring-file-open path) 'harness "api-key")
+            "sk-test")))
+
+(check-that "the store file is readable by its owner only"
+  (let* ((path (fresh-store-path))
+         (store (keyring-file-open path)))
+    (keyring-write store 'harness "api-key" "sk-test")
+    (keyring-file-save! path store)
+    (zero? (logand (stat:perms (stat path)) #o077))))
+
+(check-that "describing a store never exposes a value"
+  (let* ((path (fresh-store-path))
+         (store (keyring-file-open path)))
+    (keyring-write store 'harness "api-key" "sk-secret")
+    (keyring-file-save! path store)
+    (not (string-contains (format #f "~s" (keyring-describe store 'harness "api-key"))
+                          "sk-secret"))))
 
 (format #t "~%passed: ~a  failed: ~a~%" passed failed)
 (exit (if (zero? failed) 0 1))

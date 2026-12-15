@@ -10,7 +10,9 @@
 (define-module (eutopia access)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
-  #:export (access-locality access-read-users access-admit access-hash
+  #:use-module (eutopia cordis)
+  #:export (component-provides component-version access-service access-effect-body
+            access-locality access-read-users access-admit access-hash
             access-outcome access-reason
             ;; keyword forms
             ordinary))
@@ -195,3 +197,21 @@
      (else
       (make-outcome 'refused #:reason refusal-reason)))))
 
+;; ---------------------------------------------------------------------------
+;; The component
+;; ---------------------------------------------------------------------------
+
+(define (component-provides) '(eutopia-access))
+(define (component-version) "0.1.0")
+
+(define (access-service)
+  "What a consumer of this component may call."
+  (list 'service
+        (cons 'locality access-locality)
+        (cons 'read-users access-read-users)
+        (cons 'admit access-admit)
+        (cons 'hash access-hash)))
+
+(define (access-effect-body ctx config)
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
+  (ctx-provide ctx 'eutopia-access (access-service)))

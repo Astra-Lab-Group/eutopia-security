@@ -68,6 +68,15 @@ decides is which `(component field)` entries it may write. A field entry is a pa
 group lists the pairs it may write — `(llm model)` a single field, `(llm *)` every field of
 one component, `(all)` every field.
 
+**Reading is not writing, and the permission is on the write.** `config-describe` answers
+every component and every field to any admitted caller, whatever its groups: a member of a
+group with no field entries opens the settings surface and sees the deployment exactly as a
+`wheel` member sees it. What its groups withhold is the write — each `config-set` it attempts
+is refused, and the document is not touched. The surface shows the refusal it was given.
+
+A group with no permissions at all is therefore a read-only account, not an account without a
+settings surface.
+
 **These permissions govern the deployment's own configuration** — the instance document's
 components and their config, the one a settings surface reads and writes. **The harness's own
 configuration is not in the settings surface**: the group table, the account store and the

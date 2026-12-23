@@ -9,10 +9,10 @@
 
 (define-module (eutopia access)
   #:use-module (srfi srfi-1)
-  #:use-module (ice-9 format)
+  #:use-module (rnrs bytevectors)
   #:use-module (eutopia cordis)
   #:export (component-provides component-version access-service access-effect-body
-            access-locality access-read-users access-admit access-hash
+            access-locality access-read-users access-admit access-load access-can-set?
             access-outcome access-reason
             ;; keyword forms
             ordinary))
@@ -51,7 +51,7 @@
 ;; The account store
 ;; ---------------------------------------------------------------------------
 
-(define allowed-account-keys '(username password enabled display))
+(define allowed-account-keys '(username password enabled display groups))
 
 (define (entry-field entry key)
   "A field of a record or a request.
@@ -70,85 +70,101 @@
      ((and (pair? (cdr p)) (null? (cddr p))) (cadr p))
      (else (cdr p)))))
 
-(define (account-from entry)
-  (let ((username (entry-field entry 'username))
-        (password (entry-field entry 'password))
-        (enabled (entry-field entry 'enabled)))
-    (list (cons 'username username)
-          (cons 'hash (hash-of password))
-          (cons 'enabled enabled)
-          (cons 'display (entry-field entry 'display)))))
+(define (reject reason)
+  ;; Never attach the offending record or the reader's input to an error.
+  (throw 'access-invalid reason))
 
-(define (hash-of password)
-  "The digest inside a password field.
+(define (unique? xs) (= (length xs) (length (delete-duplicates xs))))
+(define (named? x) (and (list? x) (pair? x) (symbol? (car x))))
+(define (nonempty? s) (and (string? s) (positive? (string-length s))))
 
-   A store writes `(password (hash …))'. The password field's value may arrive
-   tagged as `(hash …)` or untagged as the digest itself; both are the same
-   record, and neither shape is privileged."
-  (let ((inner (if (and (pair? password) (eq? (car password) 'password))
-                   (cdr password)
-                   password)))
-    (cond
-     ;; `(hash "digest")'
-     ((and (pair? inner) (eq? (car inner) 'hash) (string? (cadr inner)))
-      (cadr inner))
-     ;; `(("digest"))` — the field's value with the tag already removed
-     ((and (pair? inner) (pair? (car inner))
-           (eq? (caar inner) 'hash) (string? (cadar inner)))
-      (cadar inner))
-     ;; `"digest" — the value itself
-     ((string? inner) inner)
-     (else #f))))
+(define (permission? rule)
+  (or (equal? rule '(all))
+      (and (named? rule) (= 2 (length rule)) (symbol? (cadr rule)))))
 
-(define (reject reason . args)
-  (apply error (string-append "access: the account store is rejected: " reason) args))
+(define (verifier password)
+  ;; Keep the plain value out of printable account data. Compare all bytes
+  ;; of equal-length inputs rather than stopping at the first differing byte.
+  (let ((expected (string->utf8 password)))
+    (lambda (input)
+      (and (string? input)
+           (let* ((actual (string->utf8 input)) (n (bytevector-length expected)))
+             (and (= n (bytevector-length actual))
+                  (let loop ((i 0) (difference 0))
+                    (if (= i n) (zero? difference)
+                        (loop (+ i 1)
+                              (logior difference (logxor (bytevector-u8-ref expected i)
+                                                         (bytevector-u8-ref actual i))))))))))))
 
-(define (validated entry)
-  (let ((username (entry-field entry 'username))
-        (password (entry-field entry 'password))
-        (enabled (entry-field entry 'enabled))
-        (unknown (filter (lambda (pair) (not (memq (car pair) allowed-account-keys)))
-                         (cdr entry))))
-    (when (not (string? username)) (reject "a username that is not a string"))
-    (when (not (hash-of password)) (reject "a password that is not a hash"))
-    (when (not (boolean? enabled)) (reject "an enabled flag that is not a boolean"))
-    (when (pair? unknown) (reject "an unknown key" (car unknown)))
-    (account-from entry)))
+(define (validated entry groups)
+  (unless (and (named? entry) (eq? (car entry) 'account)
+               (every (lambda (f) (and (named? f) (= 2 (length f))
+                                       (memq (car f) allowed-account-keys))) (cdr entry))
+               (unique? (map car (cdr entry))))
+    (reject 'account))
+  (let* ((username (entry-field entry 'username))
+         (password (entry-field entry 'password))
+         (enabled (entry-field entry 'enabled))
+         (membership (assq 'groups (cdr entry)))
+         (names (if membership (cadr membership) '())))
+    (unless (and (nonempty? username) (nonempty? password)
+                 (assq 'enabled (cdr entry)) (boolean? enabled)
+                 (or (not (assq 'display (cdr entry))) (string? (entry-field entry 'display))))
+      (reject 'account-fields))
+    (unless (and (list? names) (unique? names)
+                 (every (lambda (name) (assq name groups)) names))
+      (reject 'membership))
+    (list (cons 'username username) (cons 'verify (verifier password))
+          (cons 'enabled enabled) (cons 'display (entry-field entry 'display))
+          (cons 'groups names)
+          (cons 'fields (append-map (lambda (name) (assq-ref groups name)) names)))))
+
+(define (read-one port)
+  (catch #t
+    (lambda ()
+      (let ((doc (read port)))
+        (unless (eof-object? (read port)) (reject 'extra-data))
+        doc))
+    (lambda _ (reject 'syntax))))
+
+(define (accounts users groups)
+  (unless (and (named? users) (eq? 'users (car users))) (reject 'users))
+  (let ((rows (map (lambda (entry) (validated entry groups)) (cdr users))))
+    (unless (unique? (map (lambda (row) (assq-ref row 'username)) rows))
+      (reject 'duplicate-user))
+    rows))
 
 (define (access-read-users text)
-  "Read the account store. Any malformed entry rejects the whole file.
+  (accounts (call-with-input-string text read-one) '((wheel (all)))))
 
-   A silently dropped entry leaves an operator believing an account exists that
-   does not, which is the failure this exists to prevent."
-  (let* ((document (catch #t (lambda () (read (open-input-string text)))
-                          (lambda (key . args) 'unreadable))))
-    (when (eq? document 'unreadable)
-      (reject "it is not readable"))
-    (when (not (and (pair? document) (eq? (car document) 'users)))
-      (reject "it is not a user list"))
-    (let* ((entries (cdr document))
-           (accounts (map validated entries))
-           (names (map (lambda (a) (cdr (assq 'username a))) accounts)))
-      (let ((duplicates (filter (lambda (n) (> (count (lambda (m) (equal? n m)) names) 1))
-                                (delete-duplicates names))))
-        (when (pair? duplicates) (reject "a duplicated username" (car duplicates))))
-      accounts)))
+(define (parse-access doc)
+  (unless (and (named? doc) (eq? 'access (car doc)) (= 3 (length doc))
+               (every named? (cdr doc)) (assq 'groups (cdr doc)) (assq 'users (cdr doc)))
+    (reject 'access))
+  (let ((groups (cons '(wheel (all)) (assq-ref (cdr doc) 'groups))))
+    (unless (and (every (lambda (g) (and (named? g) (every permission? (cdr g)))) groups)
+                 (unique? (map car groups)))
+      (reject 'groups))
+    (accounts (assq 'users (cdr doc)) groups)))
 
-;; ---------------------------------------------------------------------------
-;; Hashing
-;; ---------------------------------------------------------------------------
-
-(define (access-hash password)
-  "The digest an account store holds in place of a password.
-
-   This is the seam a deployment replaces: the component's job is to check a
-   record against what the caller typed, and `string-hash' is not a password
-   hash. A store written for production carries a digest from the deployment's
-   own hasher, and this procedure is what an operator tool calls to produce it."
-  (format #f "$~16,'0x" (string-hash password)))
-
-(define (password-matches? stored supplied)
-  (and stored supplied (string=? stored (access-hash supplied))))
+(define (access-load home)
+  (catch 'system-error
+    (lambda ()
+      (let* ((dir (string-append home "/config.d")) (info (lstat dir)))
+        (unless (and (eq? 'directory (stat:type info)) (= (geteuid) (stat:uid info))
+                     (= #o700 (stat:perms info))) (reject 'directory))
+        (let ((port (open (string-append dir "/access.scm")
+                          (logior O_RDONLY O_NOFOLLOW O_NONBLOCK O_CLOEXEC))))
+          (dynamic-wind
+            (lambda () #t)
+            (lambda ()
+              (let ((s (stat port)))
+                (unless (and (eq? 'regular (stat:type s)) (= (geteuid) (stat:uid s))
+                             (memv (stat:perms s) '(#o400 #o600))) (reject 'file))
+                (set-port-encoding! port "UTF-8")
+                (parse-access (read-one port))))
+            (lambda () (close-port port))))))
+    (lambda _ (reject 'unavailable))))
 
 ;; ---------------------------------------------------------------------------
 ;; Admission
@@ -156,7 +172,9 @@
 
 (define (make-outcome kind . args)
   (list 'access-outcome (cons 'kind kind) (cons 'reason (karg args #:reason #f))
-        (cons 'user (karg args #:user #f))))
+        (cons 'user (karg args #:user #f))
+        (cons 'groups (karg args #:groups '()))
+        (cons 'fields (karg args #:fields '()))))
 
 (define (access-outcome answer)
   (let ((p (assq 'kind (cdr answer))))
@@ -165,6 +183,17 @@
 (define (access-reason answer)
   (let ((p (assq 'reason (cdr answer))))
     (and p (cdr p))))
+
+(define (access-can-set? answer component field)
+  (define (name x) (if (symbol? x) (symbol->string x) x))
+  (and (eq? (access-outcome answer) 'admitted)
+       (nonempty? (name component)) (nonempty? (name field))
+       (not (equal? (name component) "access"))
+       (any (lambda (rule)
+              (or (equal? rule '(all))
+                  (and (equal? (name component) (name (car rule)))
+                       (or (eq? '* (cadr rule)) (equal? (name field) (name (cadr rule)))))))
+            (assq-ref (cdr answer) 'fields))))
 
 ;; One sentence for every refusal. A refusal that said which of "no such user",
 ;; "disabled" and "wrong password" happened would tell a caller who is not
@@ -182,12 +211,13 @@
          (account (find (lambda (a) (equal? (entry-field a 'username) username))
                         users))
          (enabled (and account (entry-field account 'enabled)))
-         (stored (and account (entry-field account 'hash))))
+         (verify (and account (assq-ref account 'verify))))
     (cond
      ((and account (not enabled))
       (make-outcome 'refused #:reason refusal-reason))
-     ((and account (password-matches? stored password))
-      (make-outcome 'admitted #:user username))
+     ((and verify (verify password))
+      (make-outcome 'admitted #:user username
+                    #:groups (assq-ref account 'groups) #:fields (assq-ref account 'fields)))
      ;; An account with the wrong password: refused, with the same sentence as
      ;; an unknown account.
      (account (make-outcome 'refused #:reason refusal-reason))
@@ -210,7 +240,9 @@
         (cons 'locality access-locality)
         (cons 'read-users access-read-users)
         (cons 'admit access-admit)
-        (cons 'hash access-hash)))
+        (cons 'outcome access-outcome)
+        (cons 'load access-load)
+        (cons 'can-set? access-can-set?)))
 
 (define (access-effect-body ctx config)
   "The component's effect body. The kernel calls it as `(body instance-ctx config)`."

@@ -35,14 +35,21 @@ enough to open the interface, the API, and every route on that port.
 
 ## The account is a record, not a session
 
-An account is a username, a password record, a display name, whether it is enabled, and the
-groups it belongs to. The password is stored as a hash the record can be checked against,
-never as a value that could be read back.
+The operator declares accounts and groups in a single data file. `password` is a non-empty
+plain text string. Access compares it directly, without a hash, keyring lookup, initialisation
+command or file rewrite. Anyone who can read the file or a backup can read the passwords.
+Do not put it in version control. The example uses a placeholder, not a default password.
 
-Parsing an account store fails closed: an entry with an unknown key, a password that is not
-a hash, an enabled flag that is not a boolean, or a duplicated username rejects the whole
-file rather than dropping the entry. A silently dropped entry leaves an operator believing
-an account exists that does not.
+```scheme
+(access
+  (groups (editors (llm model)) (operators (tool-terminal *)))
+  (users (account (username "alice") (password "<password>") (enabled #t)
+                  (groups (editors operators)))))
+```
+
+`display` and `groups` are optional. No groups means no settings writes. Unknown fields,
+duplicate declarations, undefined groups, malformed permissions and non-boolean enabled
+flags invalidate the whole file. `wheel` is built in and cannot be redefined.
 
 ## Groups carry the permission
 
@@ -87,10 +94,9 @@ configuration**, not the instance document's. A settings surface does not read o
 them: `config-describe` answers the deployment's components, and `config-set` writes a
 component's field.
 
-**They live under the deployment's home, at fixed paths**: `config.d/` in the directory
-`(eutopia home)` resolves — one file per concern (groups, accounts, rules), so one may be
-chmod-ed apart from another. The instance document's own path is given at start; these are
-found by their fixed name.
+Access reads `config.d/access.scm` under the deployment home. Use a private directory
+(`0700`) and a regular file owned by the deployment user (`0600` or `0400`). The file
+contains one expression, read as data. Missing or unsafe files cannot grant access.
 
 ## The rule is a value of config
 

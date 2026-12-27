@@ -15,7 +15,7 @@
   #:use-module (ice-9 format)
   #:use-module (eutopia keyring-file)
   #:export (
-            component-provides component-version
+            component-provides component-version component-config
             keyring-effect-body keyring-service
             keyring-open keyring-resolve keyring-describe
             keyring-write keyring-forget
@@ -114,6 +114,9 @@
 ;; ---------------------------------------------------------------------------
 
 (define (component-provides) '(eutopia-keyring))
+(define (component-config)
+  "What this component's configuration fields are (configuration.md §What a field accepts)."
+  '((path ((type text)))))
 (define (component-version) "0.1.0")
 
 (define (keyring-service)

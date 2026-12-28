@@ -117,7 +117,7 @@
 (define (component-config)
   "What this component's configuration fields are (configuration.md §What a field accepts)."
   '((path ((type text)))))
-(define (component-version) "0.1.0")
+(define (component-version) "0.2.0")
 
 (define (keyring-service)
   "What a consumer of this component may call."

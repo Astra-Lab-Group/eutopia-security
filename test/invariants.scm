@@ -132,7 +132,7 @@
   (let ((headers (list (cons 'host "example.test"))))
     (eq? 'local (access-locality "127.0.0.1" headers))))
 
-;; "an entry with an unknown key, a password that is not a hash, an enabled flag
+;; "an entry with an unknown key, an invalid password, an enabled flag
 ;;  that is not a boolean, or a duplicated username rejects the whole file"
 (define (users-text . entries)
   (format #f "(users ~a)" (string-join entries " ")))
@@ -141,25 +141,22 @@
   (format #f "(account (username ~s) ~a)"
           username (string-join fields " ")))
 
-;; The store holds what the deployment's hasher produced, so the fixture
-;; produces it the same way: a literal digest would test only that two strings
-;; differ.
-(define a-hash (format #f "(password (hash ~s))" (access-hash "right")))
+(define test-password "(password \"right\")")
 
 (check-that "access: a well-formed account store parses"
   (let ((store (access-read-users
-                (users-text (account "alice" a-hash "(enabled #t)")))))
+                (users-text (account "alice" test-password "(enabled #t)")))))
     (= 1 (length store))))
 
 (check-that "access: an unknown key rejects the whole file"
   (catch #t
     (lambda ()
-      (access-read-users (users-text (account "alice" a-hash "(enabled #t)"
+      (access-read-users (users-text (account "alice" test-password "(enabled #t)"
                                               "(surprise 1)")))
       #f)
     (lambda (key . args) #t)))
 
-(check-that "access: a password that is not a hash rejects the file"
+(check-that "access: a tagged record is not a password string"
   (catch #t
     (lambda ()
       (access-read-users (users-text (account "alice" "(password (plain \"hunter2\"))"
@@ -170,23 +167,23 @@
 (check-that "access: a non-boolean enabled flag rejects the file"
   (catch #t
     (lambda ()
-      (access-read-users (users-text (account "alice" a-hash "(enabled maybe)")))
+      (access-read-users (users-text (account "alice" test-password "(enabled maybe)")))
       #f)
     (lambda (key . args) #t)))
 
 (check-that "access: a duplicated username rejects the file"
   (catch #t
     (lambda ()
-      (access-read-users (users-text (account "alice" a-hash "(enabled #t)")
-                                     (account "alice" a-hash "(enabled #t)")))
+      (access-read-users (users-text (account "alice" test-password "(enabled #t)")
+                                     (account "alice" test-password "(enabled #t)")))
       #f)
     (lambda (key . args) #t)))
 
 ;; "A caller is admitted, admitted under an ordinary account, or refused."
 (define users
   (access-read-users
-   (users-text (account "alice" a-hash "(enabled #t)")
-               (account "bob" a-hash "(enabled #f)"))))
+   (users-text (account "alice" test-password "(enabled #t)")
+               (account "bob" test-password "(enabled #f)"))))
 
 (check-that "access: admission has three outcomes"
   (let ((ok (access-admit users (list (cons 'username "alice")
@@ -229,8 +226,8 @@
   (let ((m (resolve-module '(eutopia access))))
     (not (module-variable m 'access-enabled?))))
 
-;; access.md §Scope: "It does not cover what a peer may do once admitted."
-(check-that "access: admission decides nothing about what a caller may do"
+;; access.md §Groups: settings only, not agent operations.
+(check-that "access: no general agent authorisation gate"
   (let ((m (resolve-module '(eutopia access))))
     (and (not (module-variable m 'access-may-do))
          (not (module-variable m 'access-authorise)))))
@@ -238,6 +235,41 @@
 ;; ---------------------------------------------------------------------------
 
 ;;; ---------------------------------------------------------------------------
+(check-that "access: wheel can edit deployment fields but not admission; no groups grant nothing"
+  (let* ((rows (access-read-users
+                "(users (account (username \"owner\") (password \"fixture\") (enabled #t) (groups (wheel)))
+                        (account (username \"reader\") (password \"fixture\") (enabled #t)))"))
+         (login (lambda (name)
+                  (access-admit rows `((username . ,name) (password . "fixture")))))
+         (owner (login "owner")) (reader (login "reader")))
+    (and (access-can-set? owner "llm" "model")
+         (not (access-can-set? owner "access" "groups"))
+         (eq? (access-outcome reader) 'admitted)
+         (not (access-can-set? reader "llm" "model")))))
+
+(check-that "access: a private declaration grants the union without rewriting the file"
+  (let* ((home (mkdtemp (string-append (or (getenv "TMPDIR") "/tmp") "/access.XXXXXX")))
+         (dir (string-append home "/config.d"))
+         (path (string-append dir "/access.scm"))
+         (doc (string-append "(access (groups (a (llm model)) (b (ui *))) "
+                             "(users (account (username \"alice\") (password \"fixture only\") "
+                             "(enabled #t) (groups (a b)))))")))
+    (mkdir dir #o700)
+    (call-with-output-file path (lambda (p) (display doc p)))
+    (chmod path #o400)
+    (let* ((before (stat path)) (policy (access-load home))
+           (login (lambda (pw) (access-admit policy `((username . "alice") (password . ,pw)))))
+           (ok (login "fixture only")) (bad (login "wrong")))
+      (and (eq? 'admitted (access-outcome ok))
+           (access-can-set? ok 'llm 'model) (access-can-set? ok 'ui 'theme)
+           (not (access-can-set? ok 'llm 'endpoint))
+           (not (access-can-set? bad 'llm 'model))
+           (not (string-contains (format #f "~s" (list ok bad policy)) "fixture only"))
+           (= (stat:ino before) (stat:ino (stat path)))
+           (equal? doc (call-with-input-file path (@ (ice-9 textual-ports) get-string-all)))
+           (begin (chmod path #o644)
+                  (catch 'access-invalid (lambda () (access-load home) #f) (lambda _ #t)))))))
+
 ;;; The component contract, checked for every component this repository ships.
 ;;;
 ;;; assembly.md §What a component is: a module exports what it provides, the version it is,

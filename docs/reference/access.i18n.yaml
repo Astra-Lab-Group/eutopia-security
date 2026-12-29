@@ -7,26 +7,32 @@
   en: 1238fb433ba7336d
   zh: 14b0c652303e9ed3
 /2/2:  # Admission to an instance › Scope
-  en: e7e9ab543fa3d697
-  zh: a5c204628444f2c8
+  en: 0e84a453af3f165f
+  zh: 2ca343aba0704726
 /3/3:  # Admission to an instance › Locality comes from the peer address
   en: be5e28bfa159b7dc
   zh: 66c9d95c126d12fa
 /4/4:  # Admission to an instance › The account is a record, not a session
-  en: c901777655062618
-  zh: 29cae6bce593253e
-/5/5:  # Admission to an instance › Admission is a decision with three outcomes
-  en: 214c3137a5e5d041
-  zh: f39c61c728ba9f61
-/6/6:  # Admission to an instance › The rule is a value of config
+  en: b350ebf301076b35
+  zh: 3b92dea4b2a45da7
+/5/5:  # Admission to an instance › Groups carry the permission
+  en: c244bc218e414689
+  zh: 4add15b720c8a22c
+/6/6:  # Admission to an instance › Admission is a decision with three outcomes
+  en: db0f937555594d0e
+  zh: 01e829ead6fdffae
+/7/7:  # Admission to an instance › The harness's own configuration is a file of the deployment
+  en: 19fb6b629536156f
+  zh: d972a24566e606c0
+/8/8:  # Admission to an instance › The rule is a value of config
   en: 67c06241680add76
   zh: a642c174120e146b
-/7/7:  # Admission to an instance › What `access` does not do
-  en: b4081d0b43ed58e8
-  zh: 3f04d0c0cd702738
-/8/8:  # Admission to an instance › Composition
+/9/9:  # Admission to an instance › What `access` does not do
+  en: 5a6d7e690fb7b3bc
+  zh: bc3a3ae5e0eed88c
+/10/10:  # Admission to an instance › Composition
   en: dc128c10481fb740
   zh: 18d15aa1dbb6f648
-/9/9:  # Admission to an instance › The obligation it carries
+/11/11:  # Admission to an instance › The obligation it carries
   en: 5873dde034b0cd3f
   zh: 31d66949dff3e07a

@@ -1,5 +1,6 @@
 site_name: eutopia-security
 site_description: Admission to an instance, and the harness's own credentials.
+site_url: https://astra-lab-group.github.io/eutopia-security/
 repo_url: https://github.com/Astra-Lab-Group/eutopia-security
 
 theme:
